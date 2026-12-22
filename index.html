@@ -258,7 +258,8 @@
 
         <!-- 2-Floor House Canvas Container -->
         <div id="canvas-wrapper" class="relative w-full glass-panel rounded-2xl overflow-hidden border border-slate-700/80" style="height: clamp(360px, 60vh, 540px);">
-          <canvas id="game-canvas"></canvas>
+          <canvas id="game-canvas" style="display:none"></canvas>
+          <canvas id="three-game-canvas" aria-label="Paparan rumah 3D Tarannum" style="position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none"></canvas>
 
           <!-- Floating hint top-left -->
           <div class="absolute top-3 left-3 pointer-events-none bg-slate-950/75 backdrop-blur px-3 py-1.5 rounded-xl text-[11px] sm:text-xs text-slate-200 border border-slate-700/60">
@@ -1997,6 +1998,71 @@
       });
       showToast('Semua soalan berjaya disimpan & aktif dalam game!', 'success');
     }
+
+
+    // Paparan rumah 3D sebenar menggunakan Three.js. Logik permainan asal dikekalkan.
+    (async function initTarannum3D(){
+      const canvas3d = document.getElementById('three-game-canvas');
+      if (!canvas3d) return;
+      try {
+        const THREE = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
+        const renderer = new THREE.WebGLRenderer({canvas:canvas3d, antialias:true, alpha:false});
+        renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.setClearColor(0x9bc9e8, 1);
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x9bc9e8);
+        scene.fog = new THREE.Fog(0x9bc9e8, 24, 48);
+        const camera = new THREE.PerspectiveCamera(43, 1, 0.1, 100);
+        camera.position.set(15, 18, 21);
+        camera.lookAt(0,0,0);
+        scene.add(new THREE.HemisphereLight(0xeaf6ff,0x6a5948,2.0));
+        const sun = new THREE.DirectionalLight(0xffffff,2.2); sun.position.set(-8,18,12); sun.castShadow=true; sun.shadow.mapSize.set(1024,1024); scene.add(sun);
+        const mat=(color,roughness=0.85)=>new THREE.MeshStandardMaterial({color,roughness});
+        const floorMat=mat(0xd8c5a3), wallMat=mat(0xf2e5cf), trimMat=mat(0x7b8794), roofMat=mat(0x52677f);
+        function box(w,h,d,material,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;scene.add(m);return m;}
+        // Pulau rumah, lantai dan dinding perimeter separuh tinggi supaya ruang dalaman kelihatan.
+        box(20,0.5,12,floorMat,0,-0.28,0);
+        box(20,2.8,.28,wallMat,0,1.1,-6); box(.28,2.8,12,wallMat,-10,1.1,0); box(.28,2.8,12,wallMat,10,1.1,0);
+        box(20,2.8,.28,wallMat,0,1.1,6);
+        // Bumbung perimeter/kanopi nipis untuk gaya rumah 3D terbuka.
+        box(20.5,.22,12.5,roofMat,0,2.65,0).material.transparent=true;
+        scene.children[scene.children.length-1].material.opacity=.16;
+        // Dinding pemisah membentuk empat ruang dan koridor tengah.
+        box(.18,1.65,4.3,trimMat,0,.65,-3.85); box(.18,1.65,4.3,trimMat,0,.65,3.85);
+        box(6.7,1.65,.18,trimMat,-6.65,.65,0); box(6.7,1.65,.18,trimMat,6.65,.65,0);
+        // Pintu masuk dan dekorasi.
+        box(2.1,2.3,.18,mat(0x8b5e3c),0,1.0,5.9);
+        const stationDefs=[
+          {id:1,x:-6.4,z:3.7,c:0x38bdf8,label:'STESEN 1',sub:'TIC-TAC-TOE'},
+          {id:2,x:6.4,z:3.7,c:0xf59e0b,label:'STESEN 2',sub:'2048'},
+          {id:3,x:-6.4,z:-3.7,c:0xa78bfa,label:'STESEN 3',sub:'CHECKERS + BAYATI'},
+          {id:4,x:6.4,z:-3.7,c:0x10b981,label:'STESEN 4',sub:'TOWER OF HANOI'}
+        ];
+        function labelTexture(text,sub,color){const c=document.createElement('canvas');c.width=512;c.height=160;const x=c.getContext('2d');x.fillStyle='#0f172a';x.globalAlpha=.88;x.roundRect(4,4,504,152,22);x.fill();x.globalAlpha=1;x.fillStyle='#'+color.toString(16).padStart(6,'0');x.font='bold 42px Arial';x.textAlign='center';x.fillText(text,256,65);x.fillStyle='#ffffff';x.font='bold 25px Arial';x.fillText(sub,256,112);const t=new THREE.CanvasTexture(c);return new THREE.MeshBasicMaterial({map:t,transparent:true,side:THREE.DoubleSide});}
+        stationDefs.forEach(d=>{box(4.5,.18,3.4,mat(d.c),d.x,.12,d.z);box(1.4,1.25,1.0,mat(d.c),d.x,.78,d.z);const sign=new THREE.Mesh(new THREE.PlaneGeometry(3.2,1),labelTexture(d.label,d.sub,d.c),);sign.position.set(d.x,2.0,d.z-1.5);scene.add(sign);});
+        // Meja, rak dan objek hiasan ringkas.
+        for(let i=0;i<4;i++){const x=i<2?-4.5:4.5,z=i%2?-1.2:1.2;box(1.4,.25,.8,mat(0x9b6b43),x,.7,z);box(.12,.7,.12,mat(0x6b442b),x-.55,.35,z-.25);box(.12,.7,.12,mat(0x6b442b),x+.55,.35,z-.25);}
+        const avatars=new Map();
+        function makeAvatar(id,name,colour){const group=new THREE.Group();const body=new THREE.Mesh(new THREE.CapsuleGeometry(.34,.65,4,8),mat(colour));body.position.y=.72;body.castShadow=true;group.add(body);const head=new THREE.Mesh(new THREE.SphereGeometry(.27,16,12),mat(0xffd5ad));head.position.y=1.38;head.castShadow=true;group.add(head);const badge=new THREE.Mesh(new THREE.BoxGeometry(.9,.25,.05),new THREE.MeshBasicMaterial({color:0x102033}));badge.position.set(0,1.85,0);group.add(badge);const cv=document.createElement('canvas');cv.width=256;cv.height=64;const cx=cv.getContext('2d');cx.fillStyle='white';cx.font='bold 30px Arial';cx.textAlign='center';cx.fillText((name||'Pemain').slice(0,14),128,43);const spr=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),transparent:true}));spr.scale.set(1.8,.45,1);spr.position.y=2.25;group.add(spr);scene.add(group);avatars.set(id,group);return group;}
+        const me=makeAvatar('me',state.playerName||'Awak',0x22c55e);
+        const keys3d={};window.addEventListener('keydown',e=>{if(['w','a','s','d','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))keys3d[e.key.toLowerCase()]=true;});window.addEventListener('keyup',e=>keys3d[e.key.toLowerCase()]=false);
+        let last=performance.now();
+        function resize(){const r=canvas3d.getBoundingClientRect();if(r.width&&r.height){renderer.setSize(r.width,r.height,false);camera.aspect=r.width/r.height;camera.updateProjectionMatrix();}}
+        const ro=new ResizeObserver(resize);ro.observe(canvas3d);resize();
+        function animate(now){requestAnimationFrame(animate);const dt=Math.min((now-last)/1000,.05);last=now;
+          // Kawalan WASD untuk ruang 3D; state asal dikemas kini supaya multiplayer berkongsi koordinat.
+          if(state.mode==='student'&&state.gameStarted){let dx=0,dy=0;if(keys3d.a||keys3d.arrowleft)dx-=1;if(keys3d.d||keys3d.arrowright)dx+=1;if(keys3d.w||keys3d.arrowup)dy-=1;if(keys3d.s||keys3d.arrowdown)dy+=1;if(dx||dy){const n=Math.hypot(dx,dy)||1;state.player.x=Math.max(40,Math.min(960,state.player.x+dx/n*state.player.speed*dt));state.player.y=Math.max(45,Math.min(555,state.player.y+dy/n*state.player.speed*dt));sendMultiplayerState();}}
+          const px=state.player.x/50-10,pz=6-state.player.y/50;me.position.set(px,0,pz);
+          const remotes=state.remotePlayers||[];const keep=new Set();remotes.forEach(p=>{keep.add(p.id);let a=avatars.get(p.id);if(!a)a=makeAvatar(p.id,p.name,0x60a5fa);a.position.set((p.x||140)/50-10,0,6-(p.y||470)/50);});
+          for(const [id,a] of avatars){if(id!=='me'&&!keep.has(id)){scene.remove(a);avatars.delete(id);}}
+          renderer.render(scene,camera);
+        }
+        requestAnimationFrame(animate);
+        window.addEventListener('resize',resize);
+      } catch(err){console.error('Three.js gagal dimuat:',err);const note=document.createElement('div');note.textContent='Paparan 3D tidak dapat dimuat. Semak sambungan internet dan cuba refresh.';note.style.cssText='position:absolute;z-index:30;top:50%;left:10px;right:10px;text-align:center;background:#7f1d1d;color:white;padding:12px;border-radius:12px';document.getElementById('canvas-wrapper').appendChild(note);}
+    })();
 
     /*************************************************************************
      * 11. BOOTSTRAP
